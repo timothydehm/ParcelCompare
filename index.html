@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parcel lists</title>
+<style>
+  :root { --ink: #111; --muted: #8a8a8a; --faint: #c8c8c8; --line: #ececec; --chip: #f3f3f3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 64px 28px 160px; }
+  h1 { font-size: 14px; font-weight: 600; margin: 0 0 24px; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { background: none; border: none; padding: 0; cursor: pointer; }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+  svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; }
+  .ib { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #555; }
+  .ib:hover { background: var(--chip); color: var(--ink); }
+  .ib:disabled { opacity: .3; pointer-events: none; }
+
+  /* The one box: add a list, or edit one */
+  .box textarea { width: 100%; height: 96px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font: 13px ui-monospace, Consolas, monospace; resize: vertical; outline: none; display: block; transition: border-color .15s; }
+  .box textarea:focus { border-color: var(--faint); }
+  .box textarea::placeholder { font-family: system-ui, sans-serif; color: var(--faint); }
+  .box.editing textarea { height: 200px; border-color: var(--faint); }
+  body.over .box textarea { border-color: var(--ink); border-style: dashed; }
+  .box .r { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .box input { flex: 1; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; outline: none; }
+  .box input:focus { border-color: var(--faint); }
+  .btn { border-radius: 999px; padding: 6px 16px; background: var(--ink); color: #fff; white-space: nowrap; }
+  .lnk { color: var(--muted); padding: 6px 8px; white-space: nowrap; }
+  .lnk:hover { color: var(--ink); }
+  .lnk.del:hover { color: #b3261e; }
+
+  /* The sentence */
+  .find { margin-top: 80px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .sentence { font-size: 16px; line-height: 2.1; }
+  .sentence b.n { font-weight: 700; }
+  .op { font-weight: 700; border-radius: 4px; padding: 0 2px; margin: 0 -2px; user-select: none; }
+  .op:hover { background: var(--chip); }
+  .ln { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+  .ln:hover { text-decoration-color: var(--ink); }
+  .ln.cur { text-decoration-color: var(--ink); }
+  .ct { color: var(--faint); font-size: 12px; margin-left: 3px; font-variant-numeric: tabular-nums; }
+  .aside { color: var(--muted); margin-top: 4px; line-height: 2; }
+  .aside .op { font-weight: 600; color: var(--muted); }
+  .aside .op:hover { color: var(--ink); }
+  .aside .ln { color: var(--muted); }
+  .say { color: var(--muted); margin-top: 4px; }
+  .find .tools { display: flex; gap: 2px; flex: none; }
+
+  /* Results */
+  .search { margin-top: 56px; position: relative; }
+  .search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--faint); width: 16px; height: 16px; }
+  .search input { width: 100%; border: 1px solid var(--line); border-radius: 999px; padding: 9px 16px 9px 40px; outline: none; }
+  .search input:focus { border-color: var(--faint); }
+  .search input::placeholder { color: var(--faint); }
+  .toggle { margin-top: 18px; font-size: 13px; color: var(--muted); }
+  .toggle:hover { color: var(--ink); }
+  .results { margin-top: 12px; max-height: 520px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 500; color: var(--muted); font-size: 13px; position: sticky; top: 0; background: #fff; }
+  td.c, th.c { text-align: center; width: 1%; white-space: nowrap; }
+  td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  .no { color: var(--faint); }
+  .nf { color: var(--muted); font-family: system-ui; font-size: 12px; margin-left: 8px; }
+  .more { font-size: 13px; padding: 12px 8px; }
+  .foot { margin-top: 72px; font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 7px 16px; border-radius: 999px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Parcel lists</h1>
+
+  <section class="box" id="box">
+    <textarea id="boxText" placeholder="Paste parcel numbers here, one per line — or drop CSV files anywhere"></textarea>
+    <div class="r">
+      <input id="boxName" placeholder="List name">
+      <span id="addTools">
+        <button class="ib" data-act="file" title="Choose a CSV file" style="vertical-align:middle"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></svg></button>
+        <button class="btn" id="boxAdd">Add list</button>
+      </span>
+      <span id="editTools" class="hidden">
+        <button class="lnk del" id="boxDelete">Delete list</button>
+        <button class="lnk" id="boxCancel">Cancel</button>
+        <button class="btn" id="boxSave">Save</button>
+      </span>
+    </div>
+  </section>
+
+  <section id="ask" class="hidden">
+    <div class="find">
+      <div>
+        <div class="sentence" id="sentence"></div>
+        <div class="aside" id="aside"></div>
+        <div class="say" id="say"></div>
+      </div>
+      <div class="tools">
+        <button class="ib" id="copy" title="Copy parcel numbers"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button>
+        <button class="ib" id="save" title="Save as a new list"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h11M4 12h11M4 18h6M18 14v7M14.5 17.5h7"/></svg></button>
+        <button class="ib" id="download" title="Download CSV"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
+      </div>
+    </div>
+
+    <div class="search">
+      <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="search" placeholder="Search or paste parcel numbers">
+    </div>
+    <button class="toggle" id="toggle"></button>
+    <div class="results" id="results"></div>
+
+    <label class="foot"><input type="checkbox" id="loose" checked> Ignore dashes and spaces when matching</label>
+  </section>
+</main>
+<input type="file" id="file" accept=".csv,.txt,.tsv" multiple hidden>
+<div class="toast" id="toast"></div>
+
+<script>
+// Every list is a clause in the sentence. Its "op" is the bold word in front of it.
+// The first clause is "on" / "not on"; later ones "and on" / "but not on" / "or on".
+// "ignoring" sets a list aside without removing it.
+const LABEL = { on: 'on', noton: 'not on', and: 'and on', not: 'but not on', or: 'or on', skip: 'ignoring' };
+const CYCLE_FIRST = ['on', 'noton', 'skip'];
+const CYCLE_REST = ['and', 'not', 'or', 'skip'];
+const SHOW = 1000;
+
+let lists = [];        // { id, name, rows, hasHeader, col, op } — order is sentence order
+let nextId = 1;
+let editingId = null;
+let showTable = false;
+let loose = true;      // ignore dashes and spaces when matching
+let cache = null;      // the index of every list; cleared when a list or the matching rule changes
+let result = [];       // the sentence's current answer
+const changed = () => { cache = null; };
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => n.toLocaleString();
+const byId = id => lists.find(l => l.id === +id);
+const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
+const active = () => lists.filter(l => l.op !== 'skip');
+const widest = rows => rows.reduce((m, r) => Math.max(m, r.length), 1);
+function joinWords(words, joiner) {
+  if (words.length <= 2) return words.join(` ${joiner} `);
+  return words.slice(0, -1).join(', ') + `, ${joiner} ` + words[words.length - 1];
+}
+
+// ---------- Reading lists ----------
+function parseCSV(text) {
+  text = text.replace(/^﻿/, '');
+  const first = text.split(/\r?\n/).find(l => l.trim()) || '';
+  const counts = { ',': 0, '\t': 0, ';': 0, '|': 0 };
+  for (const ch of first) if (ch in counts) counts[ch]++;
+  const d = Object.keys(counts).reduce((a, b) => counts[b] > counts[a] ? b : a, ',');
+  const rows = []; let row = []; let f = ''; let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === d) { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); f = ''; rows.push(row); row = [];
+    } else f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim() !== ''));
+}
+
+function guessSetup(rows) {
+  const first = rows[0] || [];
+  const words = first.filter(c => c.trim() && !/^[\d\s\-\.\/,$]+$/.test(c.trim())).length;
+  const hint = first.some(c => /parcel|apn|\bpin\b|\bid\b|owner|address|status|acre|name|type|zone|use|class/i.test(c));
+  const hasHeader = rows.length > 1 && first.some(c => c.trim()) && (hint || words / first.length >= 0.6 && first.filter(c => /\d/.test(c)).length <= first.length / 2);
+  const ncol = widest(rows);
+  if (hasHeader) {
+    for (const re of [/parcel/i, /\bapn\b/i, /\bppn\b/i, /\bpin\b/i, /\bpid\b/i, /folio/i, /tax.?id/i, /account/i, /\bid\b/i]) {
+      const i = first.findIndex(h => re.test(h));
+      if (i >= 0) return { hasHeader, col: i };
+    }
+  }
+  const sample = rows.slice(hasHeader ? 1 : 0, 200);
+  let col = 0, best = -1;
+  for (let c = 0; c < ncol; c++) {
+    const vals = sample.map(r => (r[c] || '').trim()).filter(Boolean);
+    if (!vals.length) continue;
+    const score = 2 * vals.filter(v => /\d/.test(v)).length / vals.length + new Set(vals).size / vals.length;
+    if (score > best) { best = score; col = c; }
+  }
+  return { hasHeader, col };
+}
+
+function addList(name, text, op) {
+  const rows = parseCSV(text);
+  if (!rows.length) return toast('That list is empty');
+  // first list: "on"; second: "but not on" (the usual question); after that, set aside until you bring it in
+  op = op || (lists.length === 0 ? 'on' : active().length === 1 ? 'not' : 'skip');
+  lists.push({ id: nextId++, name: name || `List ${lists.length + 1}`, rows, ...guessSetup(rows), op });
+  changed();
+  render();
+}
+
+function listValues(l) {
+  const out = [];
+  for (let i = l.hasHeader ? 1 : 0; i < l.rows.length; i++) { const v = (l.rows[i][l.col] || '').trim(); if (v) out.push(v); }
+  return out;
+}
+
+let toastTimer;
+function toast(msg) {
+  $('toast').textContent = msg; $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2200);
+}
+
+// ---------- Logic ----------
+function norm(v) {
+  let s = v.trim().toUpperCase();
+  if (loose) s = s.replace(/[\s\-\._\/]/g, '');
+  return s;
+}
+
+function index() {
+  if (cache) return cache;
+  const parcels = new Map();   // key -> { key, label, on: Set of list ids }
+  const counts = {};
+  for (const l of lists) {
+    const keys = new Set();
+    for (const v of listValues(l)) {
+      const k = norm(v);
+      if (!k) continue;
+      keys.add(k);
+      if (!parcels.has(k)) parcels.set(k, { key: k, label: v, on: new Set() });
+      parcels.get(k).on.add(l.id);
+    }
+    counts[l.id] = keys.size;
+  }
+  return (cache = { parcels, counts });
+}
+
+// Keep the ops grammatical as lists move in and out of the sentence.
+function tidyOps() {
+  const act = active();
+  if (lists.length && !act.length) lists[0].op = 'on';
+  active().forEach((l, i) => {
+    if (i === 0 && !['on', 'noton'].includes(l.op)) l.op = l.op === 'not' ? 'noton' : 'on';
+    if (i > 0 && l.op === 'on') l.op = 'and';
+    if (i > 0 && l.op === 'noton') l.op = 'not';
+  });
+}
+
+// Read left to right, the way it's spoken.
+function evaluate(parcels) {
+  const act = active();
+  const ids = new Set(act.map(l => l.id));
+  const all = [...parcels.values()].filter(p => [...p.on].some(id => ids.has(id)));
+  let set = null;
+  for (const l of act) {
+    const on = p => p.on.has(l.id);
+    if (set === null) { set = all.filter(p => l.op === 'on' ? on(p) : !on(p)); continue; }
+    if (l.op === 'and') set = set.filter(on);
+    if (l.op === 'not') set = set.filter(p => !on(p));
+    if (l.op === 'or') { const have = new Set(set); set = set.concat(all.filter(p => !have.has(p) && on(p))); }
+  }
+  return (set || []).sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
+}
+
+function sentenceText() {
+  const groups = [];
+  active().forEach((l, i) => {
+    const last = groups[groups.length - 1];
+    if (i > 0 && last && last.i > 0 && last.op === l.op) last.names.push(l.name);
+    else groups.push({ op: l.op, i, names: [l.name] });
+  });
+  const t = groups.map(g => `${LABEL[g.op]} ${joinWords(g.names, g.op === 'and' ? 'and' : 'or')}`).join(', ');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function conclusion(n) {
+  const act = active();
+  if (n || act.length < 2 || act[0].op !== 'on') return '';
+  const a = act[0].name, rest = act.slice(1), others = rest.map(l => l.name);
+  if (rest.every(l => l.op === 'not')) return `Every parcel on ${a} is also on ${joinWords(others, 'or')}.`;
+  if (rest.every(l => l.op === 'and')) return `${a} and ${joinWords(others, 'and')} have no parcels in common.`;
+  return '';
+}
+
+// What the table and the icons work with: the search if there is one, otherwise the answer.
+function searchTerms() { return $('search').value.split(/[\s,;]+/).filter(Boolean); }
+function shownRows(parcels) {
+  const terms = searchTerms();
+  if (!terms.length) return result;
+  const seen = new Set(), rows = [];
+  for (const raw of terms) {
+    const k = norm(raw);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    if (parcels.has(k)) rows.push(parcels.get(k));
+    else {
+      const partial = [...parcels.values()].filter(p => p.key.includes(k));
+      if (terms.length === 1 && partial.length) partial.forEach(p => { if (!seen.has(p.key)) { seen.add(p.key); rows.push(p); } });
+      else rows.push({ key: k, label: raw, on: new Set(), missing: true });
+    }
+  }
+  return rows;
+}
+
+// ---------- Rendering ----------
+function render() {
+  if (editingId && !byId(editingId)) editingId = null;
+  tidyOps();
+  $('ask').classList.toggle('hidden', !lists.length);
+  renderBox();
+  if (!lists.length) return;
+  const { parcels, counts } = index();
+  result = evaluate(parcels);
+  const n = result.length;
+  // "but not on A, nor on B" reads better than repeating "but not on"
+  const word = (l, i, arr) => l.op === 'not' && i > 0 && arr[i - 1].op === 'not' ? 'nor on' : LABEL[l.op];
+  const clause = (l, i, arr) => `<button class="op" data-op="${l.id}" title="Click to change">${word(l, i, arr)}</button> <button class="ln ${l.id === editingId ? 'cur' : ''}" data-open="${l.id}" title="See or edit this list">${esc(l.name)}</button><span class="ct">${fmt(counts[l.id])}</span>`;
+  const act = active();
+  $('sentence').innerHTML = `<b class="n">${fmt(n)}</b> ${n === 1 ? 'parcel is' : 'parcels are'} ` + act.map(clause).join(', ') + '.';
+  const aside = lists.filter(l => l.op === 'skip');
+  $('aside').innerHTML = aside.length ? aside.map(clause).join(', ') : '';
+  $('say').textContent = conclusion(n);
+  renderResults(parcels);
+}
+
+function renderBox() {
+  const l = editingId && byId(editingId);
+  $('box').classList.toggle('editing', !!l);
+  $('addTools').classList.toggle('hidden', !!l);
+  $('editTools').classList.toggle('hidden', !l);
+}
+
+function openEditor(l) {
+  editingId = l.id;
+  $('boxName').value = l.name;
+  $('boxText').value = listValues(l).join('\n');
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('boxText').focus({ preventScroll: true });
+}
+function closeEditor() { editingId = null; $('boxName').value = ''; $('boxText').value = ''; render(); }
+
+// Keep the original rows (and any other columns) for parcels that stay; add rows for new ones.
+function saveEdit(l) {
+  const wanted = $('boxText').value.split(/[\r\n]+/).map(v => v.trim()).filter(Boolean);
+  const want = new Set(wanted.map(norm));
+  const before = new Set(listValues(l).map(norm));
+  const kept = [], seen = new Set();
+  for (let i = l.hasHeader ? 1 : 0; i < l.rows.length; i++) {
+    const v = (l.rows[i][l.col] || '').trim(), k = v && norm(v);
+    if (k && want.has(k) && !seen.has(k)) { kept.push(l.rows[i]); seen.add(k); }
+  }
+  const width = widest(l.rows);
+  for (const v of wanted) {
+    const k = norm(v);
+    if (seen.has(k)) continue;
+    const row = new Array(width).fill(''); row[l.col] = v;
+    kept.push(row); seen.add(k);
+  }
+  const added = [...want].filter(k => !before.has(k)).length;
+  const removed = [...before].filter(k => !want.has(k)).length;
+  l.rows = (l.hasHeader ? [l.rows[0]] : []).concat(kept);
+  changed();
+  l.name = $('boxName').value.trim() || l.name;
+  closeEditor();
+  toast(added || removed ? `${l.name}: ${added} added, ${removed} removed` : `Saved ${l.name}`);
+}
+
+function renderResults(parcels) {
+  const searching = searchTerms().length > 0;
+  const res = result;
+  const rows = shownRows(parcels);
+  ['copy', 'save', 'download'].forEach(id => $(id).disabled = !rows.some(p => !p.missing));
+  $('toggle').classList.toggle('hidden', searching || !res.length);
+  $('toggle').textContent = showTable ? 'Hide parcels' : `Show ${plural(res.length, 'parcel')}`;
+  if (!(showTable || searching) || !rows.length) { $('results').innerHTML = searching ? '<p class="muted more">No matches.</p>' : ''; return; }
+  const head = `<tr><th>Parcel</th>${lists.map(l => `<th class="c">${esc(l.name)}</th>`).join('')}</tr>`;
+  const body = rows.slice(0, SHOW).map(p => `<tr><td class="mono">${esc(p.label)}${p.missing ? '<span class="nf">not found</span>' : ''}</td>${lists.map(l =>
+    p.on.has(l.id) ? '<td class="c">●</td>' : '<td class="c no">·</td>').join('')}</tr>`).join('');
+  $('results').innerHTML = `<table>${head}${body}</table>` +
+    (rows.length > SHOW ? `<p class="muted more">Showing ${fmt(SHOW)} of ${fmt(rows.length)}. Copy or download for all of them.</p>` : '');
+}
+
+// ---------- Actions ----------
+function copyRows() {
+  const rows = shownRows(index().parcels).filter(p => !p.missing).map(p => p.label);
+  const text = rows.join('\n');
+  const done = () => toast(`Copied ${plural(rows.length, 'parcel')}`);
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove(); done();
+  };
+  navigator.clipboard?.writeText(text).then(done, fallback) ?? fallback();
+}
+
+function download() {
+  const rows = shownRows(index().parcels).filter(p => !p.missing);
+  const q = v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  const lines = [['Parcel', ...lists.map(l => l.name)].map(q).join(',')];
+  for (const p of rows) lines.push([q(p.label), ...lists.map(l => p.on.has(l.id) ? 'Yes' : 'No')].join(','));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }));
+  a.download = (searchTerms().length ? 'search' : sentenceText()).replace(/[^\w\- ]+/g, ' ').trim().replace(/\s+/g, '-').toLowerCase() + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function saveResult() {
+  const rows = shownRows(index().parcels).filter(p => !p.missing).map(p => p.label);
+  if (!rows.length) return;
+  const name = searchTerms().length ? 'Search results' : sentenceText();
+  addList(name, rows.join('\n'), 'skip');
+  toast(`Saved “${name}”`);
+}
+
+// ---------- Events ----------
+function readFiles(files) {
+  for (const f of files) {
+    const r = new FileReader();
+    r.onload = () => addList(f.name.replace(/\.(csv|txt|tsv)$/i, ''), r.result);
+    r.readAsText(f);
+  }
+}
+$('file').onchange = e => { readFiles(e.target.files); e.target.value = ''; };
+
+let dragDepth = 0;
+document.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; document.body.classList.add('over'); });
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('over'); } });
+document.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('over'); if (e.dataTransfer.files.length) readFiles(e.dataTransfer.files); });
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  if (t.dataset.act === 'file') $('file').click();
+
+  // click the bold word to step through the options
+  if (t.dataset.op) {
+    const l = byId(t.dataset.op);
+    const first = active()[0] === l;
+    const cycle = first ? CYCLE_FIRST : CYCLE_REST;
+    let next = cycle[(cycle.indexOf(l.op) + 1) % cycle.length];
+    if (next === 'skip' && active().length === 1) next = cycle[0];
+    if (l.op === 'skip') {                       // bring it back in, at the end of the sentence
+      next = active().length ? 'and' : 'on';
+      lists = lists.filter(x => x !== l).concat(l);
+    }
+    l.op = next;
+    render();
+  }
+  if (t.dataset.open) { const l = byId(t.dataset.open); editingId === l.id ? closeEditor() : openEditor(l); }
+
+  if (t.id === 'boxAdd') {
+    if (!$('boxText').value.trim()) return $('boxText').focus();
+    addList($('boxName').value.trim(), $('boxText').value);
+    $('boxText').value = ''; $('boxName').value = '';
+  }
+  if (t.id === 'boxSave') saveEdit(byId(editingId));
+  if (t.id === 'boxCancel') closeEditor();
+  if (t.id === 'boxDelete') { const l = byId(editingId); lists = lists.filter(x => x !== l); changed(); closeEditor(); toast(`Deleted ${l.name}`); }
+
+  if (t.id === 'toggle') { showTable = !showTable; render(); }
+  if (t.id === 'copy') copyRows();
+  if (t.id === 'download') download();
+  if (t.id === 'save') saveResult();
+});
+
+$('search').addEventListener('input', () => renderResults(index().parcels));
+$('loose').addEventListener('change', e => { loose = e.target.checked; changed(); render(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && editingId) closeEditor(); });
+
+render();
+</script>
+</body>
+</html>
