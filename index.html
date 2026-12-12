@@ -35,18 +35,21 @@
 
   /* The sentence */
   .find { margin-top: 80px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-  .sentence { font-size: 16px; line-height: 2.1; }
+  .sentence { font-size: 16px; line-height: 2; }
   .sentence b.n { font-weight: 700; }
+  .lines { display: grid; grid-template-columns: max-content 1fr; column-gap: 10px; margin-top: 6px; }
+  .line { display: contents; }
+  .line .op { justify-self: end; }
+  .line.off .op, .line.off .ln { color: var(--muted); font-weight: 600; }
+  .line.off .ln { font-weight: 400; }
+  .line.off .op:hover, .line.off .ln:hover { color: var(--ink); }
+  .line.gap > * { margin-top: 10px; }
   .op { font-weight: 700; border-radius: 4px; padding: 0 2px; margin: 0 -2px; user-select: none; }
   .op:hover { background: var(--chip); }
   .ln { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
   .ln:hover { text-decoration-color: var(--ink); }
   .ln.cur { text-decoration-color: var(--ink); }
   .ct { color: var(--faint); font-size: 12px; margin-left: 3px; font-variant-numeric: tabular-nums; }
-  .aside { color: var(--muted); margin-top: 4px; line-height: 2; }
-  .aside .op { font-weight: 600; color: var(--muted); }
-  .aside .op:hover { color: var(--ink); }
-  .aside .ln { color: var(--muted); }
   .say { color: var(--muted); margin-top: 4px; }
   .find .tools { display: flex; gap: 2px; flex: none; }
 
@@ -67,7 +70,6 @@
   .no { color: var(--faint); }
   .nf { color: var(--muted); font-family: system-ui; font-size: 12px; margin-left: 8px; }
   .more { font-size: 13px; padding: 12px 8px; }
-  .foot { margin-top: 72px; font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 
   .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 7px 16px; border-radius: 999px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -97,7 +99,6 @@
     <div class="find">
       <div>
         <div class="sentence" id="sentence"></div>
-        <div class="aside" id="aside"></div>
         <div class="say" id="say"></div>
       </div>
       <div class="tools">
@@ -114,7 +115,6 @@
     <button class="toggle" id="toggle"></button>
     <div class="results" id="results"></div>
 
-    <label class="foot"><input type="checkbox" id="loose" checked> Ignore dashes and spaces when matching</label>
   </section>
 </main>
 <input type="file" id="file" accept=".csv,.txt,.tsv" multiple hidden>
@@ -133,8 +133,8 @@ let lists = [];        // { id, name, rows, hasHeader, col, op } — order is se
 let nextId = 1;
 let editingId = null;
 let showTable = false;
-let loose = true;      // ignore dashes and spaces when matching
-let cache = null;      // the index of every list; cleared when a list or the matching rule changes
+let cache = null;      // the index of every list; cleared when a list changes
+let holdOrder = false; // keep lines still while someone is clicking through them
 let result = [];       // the sentence's current answer
 const changed = () => { cache = null; };
 
@@ -223,7 +223,7 @@ function toast(msg) {
 // ---------- Logic ----------
 function norm(v) {
   let s = v.trim().toUpperCase();
-  if (loose) s = s.replace(/[\s\-\._\/]/g, '');
+  s = s.replace(/[\s\-\._\/]/g, '');   // 12-345-67 and 1234567 are the same parcel
   return s;
 }
 
@@ -244,6 +244,9 @@ function index() {
   }
   return (cache = { parcels, counts });
 }
+
+const RANK = { on: 0, and: 0, or: 1, noton: 2, not: 2, skip: 3 };
+function sortLists() { lists = lists.slice().sort((a, b) => RANK[a.op] - RANK[b.op]); }
 
 // Keep the ops grammatical as lists move in and out of the sentence.
 function tidyOps() {
@@ -315,6 +318,7 @@ function shownRows(parcels) {
 // ---------- Rendering ----------
 function render() {
   if (editingId && !byId(editingId)) editingId = null;
+  if (!holdOrder) sortLists();
   tidyOps();
   $('ask').classList.toggle('hidden', !lists.length);
   renderBox();
@@ -322,13 +326,17 @@ function render() {
   const { parcels, counts } = index();
   result = evaluate(parcels);
   const n = result.length;
-  // "but not on A, nor on B" reads better than repeating "but not on"
-  const word = (l, i, arr) => l.op === 'not' && i > 0 && arr[i - 1].op === 'not' ? 'nor on' : LABEL[l.op];
-  const clause = (l, i, arr) => `<button class="op" data-op="${l.id}" title="Click to change">${word(l, i, arr)}</button> <button class="ln ${l.id === editingId ? 'cur' : ''}" data-open="${l.id}" title="See or edit this list">${esc(l.name)}</button><span class="ct">${fmt(counts[l.id])}</span>`;
   const act = active();
-  $('sentence').innerHTML = `<b class="n">${fmt(n)}</b> ${n === 1 ? 'parcel is' : 'parcels are'} ` + act.map(clause).join(', ') + '.';
-  const aside = lists.filter(l => l.op === 'skip');
-  $('aside').innerHTML = aside.length ? aside.map(clause).join(', ') : '';
+  const firstSkip = lists.find(l => l.op === 'skip');
+  const line = l => {
+    const i = act.indexOf(l);
+    // "but not on A / nor on B" reads better than repeating "but not on"
+    const word = i > 0 && l.op === 'not' && act[i - 1].op === 'not' ? 'nor on' : LABEL[l.op];
+    const cls = l.op === 'skip' ? `off ${l === firstSkip && act.length ? 'gap' : ''}` : '';
+    return `<div class="line ${cls}"><button class="op" data-op="${l.id}" title="Click to change">${word}</button>` +
+      `<span><button class="ln ${l.id === editingId ? 'cur' : ''}" data-open="${l.id}" title="See or edit this list">${esc(l.name)}</button><span class="ct">${fmt(counts[l.id])}</span>${i === act.length - 1 ? '.' : ''}</span></div>`;
+  };
+  $('sentence').innerHTML = `<b class="n">${fmt(n)}</b> ${n === 1 ? 'parcel is' : 'parcels are'}<div class="lines">${lists.map(line).join('')}</div>`;
   $('say').textContent = conclusion(n);
   renderResults(parcels);
 }
@@ -441,6 +449,7 @@ document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth
 document.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('over'); if (e.dataTransfer.files.length) readFiles(e.dataTransfer.files); });
 
 document.addEventListener('click', e => {
+  if (holdOrder && !e.target.closest('#sentence')) { holdOrder = false; render(); }
   const t = e.target.closest('button');
   if (!t) return;
   if (t.dataset.act === 'file') $('file').click();
@@ -457,6 +466,7 @@ document.addEventListener('click', e => {
       lists = lists.filter(x => x !== l).concat(l);
     }
     l.op = next;
+    holdOrder = true;
     render();
   }
   if (t.dataset.open) { const l = byId(t.dataset.open); editingId === l.id ? closeEditor() : openEditor(l); }
@@ -476,8 +486,8 @@ document.addEventListener('click', e => {
   if (t.id === 'save') saveResult();
 });
 
+$('sentence').addEventListener('mouseleave', () => { if (holdOrder) { holdOrder = false; render(); } });
 $('search').addEventListener('input', () => renderResults(index().parcels));
-$('loose').addEventListener('change', e => { loose = e.target.checked; changed(); render(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && editingId) closeEditor(); });
 
 render();
